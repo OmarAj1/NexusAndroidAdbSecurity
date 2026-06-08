@@ -239,7 +239,7 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
                                     mInterface.getInstalledPackages();
                                 }
                             } catch (Exception ignored) {}
-                        }, 200);
+                        }, 300);
                     }
                 });
 

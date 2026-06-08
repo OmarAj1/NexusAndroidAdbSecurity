@@ -56,10 +56,6 @@ export const ConnectionView = ({ status, onPair, onConnect, onRetrieve, pairingD
                 </span>
             </div>
 
-            <p className="text-xs text-slate-400 mb-4 leading-relaxed">
-               Grant accessibility permission once, and Nexus will auto-click the pairing buttons for you. No typing required.
-            </p>
-
             <button
               onClick={() => actions.startZeroTouch && actions.startZeroTouch()}
               className="w-full py-3.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl font-bold text-sm shadow-lg shadow-indigo-500/20 active:scale-95 transition-all flex items-center justify-center gap-2 group"

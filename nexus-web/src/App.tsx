@@ -133,8 +133,14 @@ export default function App() {
       </header>
 
       {/* MAIN CONTENT AREA */}
-      <main className={`flex-1 overflow-y-auto relative z-10 ${activeTab === 'map' ? 'pt-14 pb-0' : 'pt-20 pb-20'}`}>
-        <div className={activeTab === 'map' ? 'h-full w-full' : 'px-4'}>
+      <main className={`flex-1 relative z-10 ${
+        activeTab === 'map' || activeTab === 'purge' ? 'overflow-hidden' : 'overflow-y-auto'
+      } ${activeTab === 'map' ? 'pt-14 pb-0' : 'pt-20 pb-20'}`}>
+        <div className={
+          activeTab === 'map' ? 'h-full w-full' : 
+          activeTab === 'purge' ? 'h-full w-full px-4 flex flex-col' : 
+          'px-4'
+        }>
           {activeTab === 'shield' && (
             <ShieldView
               isActive={vpnActive}
