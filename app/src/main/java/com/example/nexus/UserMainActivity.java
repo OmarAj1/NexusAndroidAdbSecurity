@@ -16,6 +16,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.PowerManager;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.webkit.WebChromeClient;
@@ -37,32 +39,61 @@ import com.example.nexus.interfaces.ConsolidatedWebAppInterface;
 import com.example.nexus.managers.AdbPairingManager;
 import com.example.nexus.managers.AdbSingleton;
 import com.example.nexus.managers.MyAdbManager;
+import com.example.nexus.services.NexusAutomationService;
 import com.example.nexus.services.ShieldVpnService;
 
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class UserMainActivity extends AppCompatActivity implements AdbPairingListener {
 
+    private static final String TAG = "NEXUS_MAIN";
+
     private WebView webView;
     private ProgressBar loader;
+    // [OPTIMIZATION] CachedThreadPool is best for bursty tasks
     private final ExecutorService executor = Executors.newCachedThreadPool();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private ConsolidatedWebAppInterface mInterface;
     private AdbPairingManager pairingManager;
 
-    // NEW: Flag to keep discovery alive in background
     private boolean isPairingMode = false;
 
     public static final int VPN_REQUEST_CODE = 0x0F;
-    private static final int NOTIFICATION_REQUEST_CODE = 0x10;
+    private static final int PERMISSION_REQUEST_CODE = 0x10;
 
     private static final String CHANNEL_ID = "nexus_pairing_channel";
     private static final String KEY_TEXT_REPLY = "key_text_reply";
-    private static final String ACTION_PAIR_REPLY = "com.example.nexus.ACTION_PAIR_REPLY";
+
+    public static final String ACTION_PAIR_REPLY = "com.example.nexus.ACTION_PAIR_REPLY";
+
+    private void checkBatteryOptimizations() {
+        // [FIX] Removed redundant SDK check (MinSDK is 26+)
+        PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Prevent Service Death")
+                    .setMessage("To keep the 'Zero-Touch' feature running in the background, Nexus needs to be excluded from Battery Optimizations.\n\nPlease select 'Allow' or 'No Restrictions' in the next screen.")
+                    // [FIX] Simplified Lambda
+                    .setPositiveButton("Fix Now", (d, w) -> {
+                        try {
+                            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            intent.setData(Uri.parse("package:" + getPackageName()));
+                            startActivity(intent);
+                        } catch (Exception e) {
+                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                        }
+                    })
+                    .setNegativeButton("Later", null)
+                    .show();
+        }
+    }
 
     private final BroadcastReceiver blockReceiver = new BroadcastReceiver() {
         @Override
@@ -80,25 +111,87 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
         @Override
         public void onReceive(Context context, Intent intent) {
             if (ACTION_PAIR_REPLY.equals(intent.getAction())) {
-                Bundle remoteInput = RemoteInput.getResultsFromIntent(intent);
-                if (remoteInput != null) {
-                    String code = remoteInput.getCharSequence(KEY_TEXT_REPLY).toString();
+                String code = null;
+                String fullAddr = null;
 
-                    if (pairingManager != null) {
-                        pairingManager.pairWithSavedService(code, new CommonInterface(UserMainActivity.this));
+                if (intent.hasExtra("auto_code")) {
+                    code = intent.getStringExtra("auto_code");
+                    fullAddr = intent.getStringExtra("auto_addr");
+                } else {
+                    Bundle remoteInput = RemoteInput.getResultsFromIntent(intent);
+                    if (remoteInput != null) {
+                        // [FIX] Potential NPE fix
+                        CharSequence inputChars = remoteInput.getCharSequence(KEY_TEXT_REPLY);
+                        if (inputChars != null) {
+                            code = inputChars.toString();
+                        }
                     }
+                }
 
-                    // Cleanup: Turn off mode and remove notification
+                if (code != null) {
+                    CommonInterface common = new CommonInterface(UserMainActivity.this);
+                    if (fullAddr != null && fullAddr.contains(":")) {
+                        String[] parts = fullAddr.split(":");
+                        common.showToast("Auto-Detected: " + parts[0] + ":" + parts[1]);
+                        pairingManager.pairAdb(parts[0], parts[1], code);
+                    } else {
+                        pairingManager.pairWithSavedService(code, common);
+                    }
                     isPairingMode = false;
                     NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                    nm.cancel(999);
-
-                    // Optional: Stop discovery now to save battery, or let it run a bit longer for connection
-                    // pairingManager.stopMdnsDiscovery();
+                    if (nm != null) nm.cancel(999);
                 }
             }
         }
     };
+
+    public void startZeroTouchPairing() {
+        if (!isAccessibilityServiceEnabled()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Enable Zero-Touch?")
+                    .setMessage("Nexus needs 'Accessibility' permission to tap the pairing buttons for you.\n\nEnable 'Nexus' in the next screen.")
+                    // [FIX] Simplified Lambda
+                    .setPositiveButton("Enable", (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+            return;
+        }
+
+        if (pairingManager != null) pairingManager.startMdnsDiscovery();
+
+        try {
+            Intent intent = new Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            new CommonInterface(this).showToast("Watch the magic...");
+        } catch (Exception e) {
+            try {
+                Intent devIntent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+                devIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(devIntent);
+                new CommonInterface(this).showToast("Finding Wireless Debugging...");
+            } catch (Exception ex) {
+                new CommonInterface(this).showToast("Error: Please open Developer Options manually.");
+            }
+        }
+    }
+
+    private boolean isAccessibilityServiceEnabled() {
+        int accessibilityEnabled; // [FIX] Removed redundant initializer
+        try {
+            accessibilityEnabled = Settings.Secure.getInt(
+                    getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_ENABLED);
+        } catch (Settings.SettingNotFoundException e) { return false; }
+
+        if (accessibilityEnabled == 1) {
+            String services = Settings.Secure.getString(
+                    getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            return services != null && services.toLowerCase().contains(getPackageName().toLowerCase());
+        }
+        return false;
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -120,16 +213,13 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
                 setupWebViewUI();
 
                 try {
-                    AdbSingleton.getInstance().init(getApplicationContext(), new AdbSingleton.AdbInitListener() {
-                        @Override
-                        public void onInitComplete() {
+                    // [FIX] Converted anonymous inner class to lambda
+                    AdbSingleton.getInstance().init(getApplicationContext(), () ->
                             mainHandler.post(() -> {
                                 if (webView != null) webView.evaluateJavascript("console.log('ADB Native Init Complete');", null);
-                            });
-                        }
-                    });
+                            }));
                 } catch (Throwable t) {
-                    Log.e("NEXUS", "ADB Init Failed", t);
+                    Log.e(TAG, "ADB Init Failed", t);
                 }
 
                 pairingManager = new AdbPairingManager(this, this);
@@ -169,6 +259,7 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
         } catch (Exception e) {
             handleFatalError(e);
         }
+        checkBatteryOptimizations();
     }
 
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
@@ -182,12 +273,11 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     }
 
     public void showPairingNotification() {
-        // FIX: Enable pairing mode so onPause doesn't kill discovery
         isPairingMode = true;
-
         NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
 
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+        // [FIX] Removed redundant SDK check (O is implied 26+)
+        if (notificationManager != null) {
             NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Pairing Service", NotificationManager.IMPORTANCE_HIGH);
             notificationManager.createNotificationChannel(channel);
         }
@@ -219,7 +309,9 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
                 .setOngoing(true)
                 .addAction(action);
 
-        notificationManager.notify(999, builder.build());
+        if (notificationManager != null) {
+            notificationManager.notify(999, builder.build());
+        }
     }
 
     private void showMissingWebViewDialog() {
@@ -244,14 +336,15 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
         e.printStackTrace(new PrintWriter(sw));
         String stackTrace = sw.toString();
 
-        new Handler(Looper.getMainLooper()).post(() -> {
-            new AlertDialog.Builder(this)
-                    .setTitle("CRASH DETECTED")
-                    .setMessage("Error: " + e.getMessage() + "\n\n" + stackTrace.substring(0, Math.min(500, stackTrace.length())))
-                    .setPositiveButton("Close", (d, w) -> finish())
-                    .setCancelable(false)
-                    .show();
-        });
+        // [FIX] Simplified Lambda
+        new Handler(Looper.getMainLooper()).post(() ->
+                new AlertDialog.Builder(this)
+                        .setTitle("CRASH DETECTED")
+                        .setMessage("Error: " + e.getMessage() + "\n\n" + stackTrace.substring(0, Math.min(500, stackTrace.length())))
+                        .setPositiveButton("Close", (d, w) -> finish())
+                        .setCancelable(false)
+                        .show()
+        );
     }
 
     private void setupWebViewUI() {
@@ -259,16 +352,29 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
         webView.setBackgroundColor(0xFF020617);
         webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
         WebSettings webSettings = webView.getSettings();
-        webSettings.setJavaScriptEnabled(true);
+        webSettings.setJavaScriptEnabled(true); // Required for React
         webSettings.setDomStorageEnabled(true);
         webSettings.setAllowFileAccess(true);
     }
 
     private void checkPermissions() {
+        List<String> permissions = new ArrayList<>();
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, NOTIFICATION_REQUEST_CODE);
+                permissions.add(Manifest.permission.POST_NOTIFICATIONS);
             }
+        }
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            permissions.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        }
+
+        if (!permissions.isEmpty()) {
+            ActivityCompat.requestPermissions(this, permissions.toArray(new String[0]), PERMISSION_REQUEST_CODE);
         }
     }
 
@@ -276,7 +382,9 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == VPN_REQUEST_CODE && resultCode == RESULT_OK) {
-            mInterface.shield.startShieldServiceInternal();
+            if (mInterface != null && mInterface.shield != null) {
+                mInterface.shield.startShieldServiceInternal();
+            }
         }
     }
 
@@ -284,7 +392,17 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     @SuppressLint("UnspecifiedRegisterReceiverFlag")
     protected void onResume() {
         super.onResume();
-        if (pairingManager != null) pairingManager.startMdnsDiscovery();
+
+        MyAdbManager m = AdbSingleton.getInstance().getAdbManager();
+        boolean isConnected = (m != null && m.isConnected());
+
+        if (isConnected) {
+            if (pairingManager != null) pairingManager.stopMdnsDiscovery();
+            updateAutomationState(true);
+        } else {
+            if (pairingManager != null) pairingManager.startMdnsDiscovery();
+            updateAutomationState(false);
+        }
 
         IntentFilter filter = new IntentFilter(ShieldVpnService.ACTION_VPN_BLOCK);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -297,30 +415,44 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     @Override
     protected void onPause() {
         super.onPause();
-        // FIX: Only stop discovery if we are NOT in pairing mode.
-        // This keeps the app listening for ports while you are in Settings.
         if (pairingManager != null && !isPairingMode) {
             pairingManager.stopMdnsDiscovery();
         }
-        try { unregisterReceiver(blockReceiver); } catch (IllegalArgumentException e) { }
+        try {
+            unregisterReceiver(blockReceiver);
+        } catch (IllegalArgumentException e) {
+            // Receiver might not be registered, which is fine
+            Log.d(TAG, "BlockReceiver not registered: " + e.getMessage());
+        }
     }
 
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        // Always cleanup on destroy
         if (pairingManager != null) pairingManager.stopMdnsDiscovery();
-        try { unregisterReceiver(pairingReceiver); } catch (Exception e) { }
+        try {
+            unregisterReceiver(pairingReceiver);
+        } catch (Exception e) {
+            Log.d(TAG, "PairingReceiver not registered: " + e.getMessage());
+        }
     }
 
     @Override
     public void onPairingServiceFound(String ip, int port) {
-        runOnUiThread(() -> { if(webView!=null) webView.evaluateJavascript(String.format("if(window.onPairingServiceFound) window.onPairingServiceFound('%s', '%d');", ip, port), null); });
+        // [FIX] Added Locale.US
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(
+                    String.format(Locale.US, "if(window.onPairingServiceFound) window.onPairingServiceFound('%s', '%d');", ip, port), null);
+        });
     }
 
     @Override
     public void onConnectServiceFound(String ip, int port) {
-        runOnUiThread(() -> { if(webView!=null) webView.evaluateJavascript(String.format("if(window.onConnectServiceFound) window.onConnectServiceFound('%s', '%d');", ip, port), null); });
+        // [FIX] Added Locale.US
+        runOnUiThread(() -> {
+            if (webView != null) webView.evaluateJavascript(
+                    String.format(Locale.US, "if(window.onConnectServiceFound) window.onConnectServiceFound('%s', '%d');", ip, port), null);
+        });
     }
 
     @Override
@@ -332,8 +464,28 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     public void onConnectionResult(boolean success, String message) {
         runOnUiThread(() -> {
             if (mInterface != null && mInterface.common != null) mInterface.common.showToast(message);
-            if (success && webView!=null) webView.evaluateJavascript("window.adbStatus('Connected');", null);
-            else if (message != null && message.contains("Connection Failed") && webView!=null) webView.evaluateJavascript("window.adbStatus('Connection Failed');", null);
+
+            if (success) {
+                if (webView != null) webView.evaluateJavascript("window.adbStatus('Connected');", null);
+                if (pairingManager != null) pairingManager.stopMdnsDiscovery();
+
+                if (mInterface != null) mInterface.getInstalledPackages();
+
+                updateAutomationState(true);
+            } else if (message != null && message.contains("Connection Failed") && webView != null) {
+                webView.evaluateJavascript("window.adbStatus('Connection Failed');", null);
+                updateAutomationState(false);
+            }
         });
+    }
+
+    private void updateAutomationState(boolean isConnected) {
+        try {
+            Intent intent = new Intent(this, NexusAutomationService.class);
+            intent.putExtra("SHIELD_STATUS", isConnected);
+            startService(intent);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to update automation state", e);
+        }
     }
 }
