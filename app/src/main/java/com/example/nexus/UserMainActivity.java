@@ -39,7 +39,6 @@ import com.example.nexus.interfaces.ConsolidatedWebAppInterface;
 import com.example.nexus.managers.AdbPairingManager;
 import com.example.nexus.managers.AdbSingleton;
 import com.example.nexus.managers.MyAdbManager;
-import com.example.nexus.services.NexusAutomationService;
 import com.example.nexus.services.ShieldVpnService;
 
 import java.io.PrintWriter;
@@ -146,52 +145,25 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     };
 
     public void startZeroTouchPairing() {
-        if (!isAccessibilityServiceEnabled()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Enable Zero-Touch?")
-                    .setMessage("Nexus needs 'Accessibility' permission to tap the pairing buttons for you.\n\nEnable 'Nexus' in the next screen.")
-                    // [FIX] Simplified Lambda
-                    .setPositiveButton("Enable", (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
-                    .setNegativeButton("Cancel", null)
-                    .show();
-            return;
-        }
-
         if (pairingManager != null) pairingManager.startMdnsDiscovery();
+        showPairingNotification();
 
         try {
             Intent intent = new Intent("android.settings.WIRELESS_DEBUGGING_SETTINGS");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             startActivity(intent);
-            new CommonInterface(this).showToast("Watch the magic...");
         } catch (Exception e) {
             try {
                 Intent devIntent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
                 devIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(devIntent);
-                new CommonInterface(this).showToast("Finding Wireless Debugging...");
             } catch (Exception ex) {
                 new CommonInterface(this).showToast("Error: Please open Developer Options manually.");
             }
         }
     }
 
-    private boolean isAccessibilityServiceEnabled() {
-        int accessibilityEnabled; // [FIX] Removed redundant initializer
-        try {
-            accessibilityEnabled = Settings.Secure.getInt(
-                    getContentResolver(),
-                    Settings.Secure.ACCESSIBILITY_ENABLED);
-        } catch (Settings.SettingNotFoundException e) { return false; }
 
-        if (accessibilityEnabled == 1) {
-            String services = Settings.Secure.getString(
-                    getContentResolver(),
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-            return services != null && services.toLowerCase().contains(getPackageName().toLowerCase());
-        }
-        return false;
-    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -398,10 +370,8 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
 
         if (isConnected) {
             if (pairingManager != null) pairingManager.stopMdnsDiscovery();
-            updateAutomationState(true);
         } else {
             if (pairingManager != null) pairingManager.startMdnsDiscovery();
-            updateAutomationState(false);
         }
 
         IntentFilter filter = new IntentFilter(ShieldVpnService.ACTION_VPN_BLOCK);
@@ -470,22 +440,11 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
                 if (pairingManager != null) pairingManager.stopMdnsDiscovery();
 
                 if (mInterface != null) mInterface.getInstalledPackages();
-
-                updateAutomationState(true);
             } else if (message != null && message.contains("Connection Failed") && webView != null) {
                 webView.evaluateJavascript("window.adbStatus('Connection Failed');", null);
-                updateAutomationState(false);
             }
         });
     }
 
-    private void updateAutomationState(boolean isConnected) {
-        try {
-            Intent intent = new Intent(this, NexusAutomationService.class);
-            intent.putExtra("SHIELD_STATUS", isConnected);
-            startService(intent);
-        } catch (Exception e) {
-            Log.e(TAG, "Failed to update automation state", e);
-        }
-    }
+
 }

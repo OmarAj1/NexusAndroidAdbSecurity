@@ -43,7 +43,7 @@ public class CorpseFinderManager {
                     for (File file : files) {
                         if (file.isDirectory()) {
                             String name = file.getName();
-                            // Check if folder name looks like a package (contains dot, lowercase)
+                            // Check if folder name looks like a package (contains dot, tolowercase)
                             if (name.contains(".") && name.length() > 5 && !name.startsWith(".")) {
                                 if (!installedPackageNames.contains(name)) {
                                     // Potential Corpse

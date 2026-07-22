@@ -1,0 +1,10 @@
+- [x] Remove Accessibility Service components
+    - [x] Delete `NexusAutomationService.java`
+    - [x] Delete `accessibility_config.xml`
+    - [x] Remove from `AndroidManifest.xml`
+- [x] Refactor `UserMainActivity.java`
+    - [x] Remove accessibility permission checks
+    - [x] Update `startZeroTouchPairing` flow
+    - [x] Cleanup automation state methods
+- [x] Update `ConsolidatedWebAppInterface.java`
+- [x] Verify build and functionality

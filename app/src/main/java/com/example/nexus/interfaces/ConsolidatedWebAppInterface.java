@@ -140,12 +140,7 @@ public class ConsolidatedWebAppInterface {
     @JavascriptInterface
     @SuppressWarnings("unused")
     public void startPairingNotificationMode() {
-        pairingManager.startMdnsDiscovery();
-        activity.runOnUiThread(() -> {
-            if (activity instanceof com.example.nexus.UserMainActivity) {
-                ((com.example.nexus.UserMainActivity) activity).showPairingNotification();
-            }
-        });
+        startZeroTouchPairing();
         common.showToast("Notification ready. Go to Settings!");
     }
 
