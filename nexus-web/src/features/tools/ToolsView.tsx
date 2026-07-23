@@ -43,13 +43,13 @@ export const ToolsView: React.FC<ToolsViewProps> = ({ executeCommand, onNavigate
   };
 
   return (
-    <div className="h-full w-full p-4 flex flex-col animate-in fade-in">
+    <div className="h-full w-full p-4 flex flex-col">
       <div className="mb-4">
         <h1 className="text-2xl font-bold text-body">System Tools</h1>
         <p className="text-muted text-xs">Live Status & Controls</p>
       </div>
 
-      <div className="grid grid-cols-2 gap-3 pb-20 overflow-y-auto">
+      <div className="grid grid-cols-2 gap-3 pb-20 overflow-y-auto scrollbar-hide">
 
         <ToolCard
             title="Clean Storage"
@@ -159,8 +159,8 @@ const ToolCard = ({ title, desc, icon: Icon, color, bg, onClick, isLoading }: an
     className={`
       relative group flex flex-col justify-between min-h-[110px]
       bg-card border border-border
-      rounded-xl p-4 text-left transition-all duration-200
-      hover:shadow-lg active:scale-[0.98]
+      rounded-xl p-4 text-left transition-all duration-100
+      active:scale-[0.98]
       ${isLoading ? 'opacity-70' : 'opacity-100'}
     `}
   >

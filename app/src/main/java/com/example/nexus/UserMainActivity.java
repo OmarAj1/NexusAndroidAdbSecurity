@@ -67,30 +67,39 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     public static final int VPN_REQUEST_CODE = 0x0F;
     private static final int PERMISSION_REQUEST_CODE = 0x10;
 
-    private static final String CHANNEL_ID = "nexus_pairing_channel";
-    private static final String KEY_TEXT_REPLY = "key_text_reply";
 
+    public static final String KEY_TEXT_REPLY = "key_text_reply";
     public static final String ACTION_PAIR_REPLY = "com.example.nexus.ACTION_PAIR_REPLY";
 
     private void checkBatteryOptimizations() {
-        // [FIX] Removed redundant SDK check (MinSDK is 26+)
         PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
         if (pm != null && !pm.isIgnoringBatteryOptimizations(getPackageName())) {
             new AlertDialog.Builder(this)
                     .setTitle("Prevent Service Death")
-                    .setMessage("To keep the 'Zero-Touch' feature running in the background, Nexus needs to be excluded from Battery Optimizations.\n\nPlease select 'Allow' or 'No Restrictions' in the next screen.")
-                    // [FIX] Simplified Lambda
+                    .setMessage("To keep features running in the background, Nexus needs to be set to 'Unrestricted' in battery settings.\n\nOn Samsung devices, please select 'Battery' -> 'Unrestricted' in the next screen.")
                     .setPositiveButton("Fix Now", (d, w) -> {
+                        Intent intent;
+                        // On Samsung/newer Android, opening App Info is the best way to get to "Unrestricted"
                         try {
-                            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
                             intent.setData(Uri.parse("package:" + getPackageName()));
                             startActivity(intent);
                         } catch (Exception e) {
-                            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                            openGenericBatterySettings();
                         }
                     })
                     .setNegativeButton("Later", null)
                     .show();
+        }
+    }
+
+    private void openGenericBatterySettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(intent);
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
         }
     }
 
@@ -137,8 +146,10 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
                         pairingManager.pairWithSavedService(code, common);
                     }
                     isPairingMode = false;
-                    NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-                    if (nm != null) nm.cancel(999);
+                    // Stop the foreground service
+                    Intent stopIntent = new Intent(UserMainActivity.this, com.example.nexus.services.AdbPairingService.class);
+                    stopIntent.setAction(com.example.nexus.services.AdbPairingService.ACTION_STOP);
+                    startService(stopIntent);
                 }
             }
         }
@@ -246,43 +257,11 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
 
     public void showPairingNotification() {
         isPairingMode = true;
-        NotificationManager notificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-
-        // [FIX] Removed redundant SDK check (O is implied 26+)
-        if (notificationManager != null) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "Pairing Service", NotificationManager.IMPORTANCE_HIGH);
-            notificationManager.createNotificationChannel(channel);
-        }
-
-        RemoteInput remoteInput = new RemoteInput.Builder(KEY_TEXT_REPLY)
-                .setLabel("Enter 6-digit Code")
-                .build();
-
-        Intent replyIntent = new Intent(ACTION_PAIR_REPLY);
-        replyIntent.setPackage(getPackageName());
-
-        PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
-                this,
-                0,
-                replyIntent,
-                PendingIntent.FLAG_MUTABLE | PendingIntent.FLAG_UPDATE_CURRENT
-        );
-
-        NotificationCompat.Action action = new NotificationCompat.Action.Builder(
-                android.R.drawable.ic_menu_send, "ENTER CODE", replyPendingIntent)
-                .addRemoteInput(remoteInput)
-                .build();
-
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(this, CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("Wireless Debugging Pairing")
-                .setContentText("Tap 'Enter Code' and type the code from Settings")
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setOngoing(true)
-                .addAction(action);
-
-        if (notificationManager != null) {
-            notificationManager.notify(999, builder.build());
+        Intent serviceIntent = new Intent(this, com.example.nexus.services.AdbPairingService.class);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            startForegroundService(serviceIntent);
+        } else {
+            startService(serviceIntent);
         }
     }
 

@@ -8,6 +8,8 @@ export interface AppData {
   safety?: 'Unknown' | 'Expert' | 'Advanced' | 'Recommended' | 'Unsafe';
   listCategory?: 'Google' | 'OEM' | 'AOSP' | 'Third Party' | 'Other';
   description?: string; 
+  icon?: string; // Base64 Icon Data
+  launchable?: boolean; // New: Priority indicator
 }
 
 // REMOVED: ActionLog interface (History Tab)
@@ -44,6 +46,10 @@ declare global {
       setFakeLocation: (lat: number, lon: number) => void;
       stopFakeLocation: () => void;
       scanForCorpses?: () => void;
+      getAppPermissions?: (pkg: string) => void;
+      changePermission?: (pkg: string, perm: string, grant: boolean) => void;
+      revokeAllPermissions?: (pkg: string) => void;
+      getAppIcon?: (pkg: string) => void;
     };
     updateAppList?: (json: string) => void;
     adbStatus?: (status: string) => void;
@@ -52,5 +58,7 @@ declare global {
     onPairingServiceFound?: (ip: string, port: any) => void;
     onConnectServiceFound?: (ip: string, port: any) => void;
     onShieldBlock?: (domain: string) => void;
+    receivePermissions?: (json: string) => void;
+    onIconLoaded?: (pkg: string, base64: string) => void;
   }
 }

@@ -1,10 +1,15 @@
-- [x] Remove Accessibility Service components
-    - [x] Delete `NexusAutomationService.java`
-    - [x] Delete `accessibility_config.xml`
-    - [x] Remove from `AndroidManifest.xml`
-- [x] Refactor `UserMainActivity.java`
-    - [x] Remove accessibility permission checks
-    - [x] Update `startZeroTouchPairing` flow
-    - [x] Cleanup automation state methods
-- [x] Update `ConsolidatedWebAppInterface.java`
-- [x] Verify build and functionality
+- [ ] Full Project Modernization
+    - [ ] Update SDK to 36 in `build.gradle.kts`
+    - [ ] Update all versions in `libs.versions.toml`
+        - [ ] Kotlin -> 2.4.10
+        - [ ] Material -> 1.14.0
+        - [ ] Conscrypt -> 2.6.1
+        - [ ] Bouncy Castle -> bcpkix-jdk18on (1.85)
+        - [ ] Libadb-android -> 3.1.1
+    - [ ] Perform Gradle Sync and resolve conflicts
+- [ ] Code Refinement (API 36 & New Libs)
+    - [ ] Adjust `ConsolidatedWebAppInterface.java` for SDK 36 visibility rules
+    - [ ] Update any breaking changes in Bouncy Castle/Conscrypt
+- [ ] Verification
+    - [ ] Successful build (`assembleDebug`)
+    - [ ] Test core features (Pairing, Purge, GPS)

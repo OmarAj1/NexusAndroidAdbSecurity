@@ -14,6 +14,17 @@ import com.example.nexus.managers.MyAdbManager;
 import com.example.nexus.managers.CorpseFinderManager;
 import com.example.nexus.managers.ToolActionManager;
 import com.example.nexus.services.MockLocationService;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.drawable.Drawable;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.app.AlertDialog;
+import android.provider.Settings;
+import android.net.Uri;
+import java.io.ByteArrayOutputStream;
+import java.util.List;
+import java.util.ArrayList;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -37,6 +48,7 @@ public class ConsolidatedWebAppInterface {
     private final WebView webView;
     private final Context context;
     private final CorpseFinderManager corpseManager;
+    private final ExecutorService iconExecutor = java.util.concurrent.Executors.newFixedThreadPool(3);
 
     public ConsolidatedWebAppInterface(AppCompatActivity activity, ExecutorService executor, WebView webView, AdbPairingManager pairingManager) {
         this.activity = activity;
@@ -60,16 +72,45 @@ public class ConsolidatedWebAppInterface {
     @JavascriptInterface
     @SuppressWarnings("unused")
     public void setFakeLocation(double lat, double lon) {
+        if (!isMockLocationEnabled()) {
+            activity.runOnUiThread(() -> {
+                new AlertDialog.Builder(activity)
+                        .setTitle("GPS Mocking Service Required")
+                        .setMessage("To spoof your location, Nexus must be selected as the 'Mock location app' in Developer Options.\n\n1. Open Settings\n2. Go to Developer Options\n3. Tap 'Select mock location app'\n4. Select 'Nexus'")
+                        .setPositiveButton("Open Dev Options", (d, w) -> {
+                            try {
+                                Intent intent = new Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS);
+                                activity.startActivity(intent);
+                            } catch (Exception e) {
+                                common.showToast("Enable Developer Options in System Settings first.");
+                            }
+                        })
+                        .setNegativeButton("Cancel", null)
+                        .show();
+            });
+            return;
+        }
+
         try {
             Intent intent = new Intent(context, MockLocationService.class);
             intent.setAction(MockLocationService.ACTION_START);
             intent.putExtra(MockLocationService.EXTRA_LAT, lat);
             intent.putExtra(MockLocationService.EXTRA_LON, lon);
             context.startService(intent);
-            Toast.makeText(context, "Fake GPS Started", Toast.LENGTH_SHORT).show();
+            common.showToast("Location Spoofing Started");
         } catch (Exception e) {
             Log.e(TAG, "Error starting fake location", e);
             common.showToast("GPS Error: " + e.getMessage());
+        }
+    }
+
+    private boolean isMockLocationEnabled() {
+        try {
+            // Android 6.0+ Check
+            android.app.AppOpsManager opsManager = (android.app.AppOpsManager) context.getSystemService(Context.APP_OPS_SERVICE);
+            return (opsManager.checkOp(android.app.AppOpsManager.OPSTR_MOCK_LOCATION, android.os.Process.myUid(), context.getPackageName()) == android.app.AppOpsManager.MODE_ALLOWED);
+        } catch (Exception e) {
+            return false;
         }
     }
 
@@ -101,6 +142,107 @@ public class ConsolidatedWebAppInterface {
     @JavascriptInterface @SuppressWarnings("unused") public void startMdnsDiscovery() { pairingManager.startMdnsDiscovery(); }
     @JavascriptInterface @SuppressWarnings("unused") public void stopMdnsDiscovery() { pairingManager.stopMdnsDiscovery(); }
     @JavascriptInterface public void retrieveConnectionInfo() { pairingManager.retrieveConnectionInfo(); }
+
+    @JavascriptInterface
+    public void getAppPermissions(String pkg) {
+        executor.execute(() -> {
+            try {
+                MyAdbManager m = AdbSingleton.getInstance().getAdbManager();
+                if (m == null || !m.isConnected()) {
+                    activity.runOnUiThread(() -> webView.evaluateJavascript("if(window.receivePermissions) window.receivePermissions('[]');", null));
+                    return;
+                }
+
+                String output = m.runShellCommand("dumpsys package " + pkg);
+                JSONArray permissions = new JSONArray();
+
+                // 1. Extract ALL requested permissions first
+                Set<String> requested = new HashSet<>();
+                String[] lines = output.split("\n");
+                boolean inRequestedBlock = false;
+
+                for (String line : lines) {
+                    String trimmed = line.trim();
+                    if (trimmed.equals("requested permissions:")) {
+                        inRequestedBlock = true;
+                        continue;
+                    }
+                    if (inRequestedBlock) {
+                        if (trimmed.isEmpty() || (trimmed.contains(":") && !trimmed.contains("android.permission"))) {
+                            inRequestedBlock = false;
+                            continue;
+                        }
+                        if (trimmed.contains("android.permission.")) {
+                            String p = trimmed.split(":")[0].replace("- ", "").trim();
+                            requested.add(p);
+                        }
+                    }
+                }
+
+                // 2. Cross-reference with granted status in the same output
+                for (String perm : requested) {
+                    JSONObject pObj = new JSONObject();
+                    pObj.put("name", perm);
+                    // A permission is granted if it appears with granted=true anywhere in the dump
+                    pObj.put("granted", output.contains(perm + ": granted=true"));
+                    permissions.put(pObj);
+                }
+
+                final String result = permissions.toString();
+                activity.runOnUiThread(() -> webView.evaluateJavascript("if(window.receivePermissions) window.receivePermissions('" + result + "');", null));
+
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to get permissions", e);
+                activity.runOnUiThread(() -> webView.evaluateJavascript("if(window.receivePermissions) window.receivePermissions('[]');", null));
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void revokeAllPermissions(String pkg) {
+        executor.execute(() -> {
+            try {
+                MyAdbManager m = AdbSingleton.getInstance().getAdbManager();
+                if (m == null || !m.isConnected()) return;
+
+                // We need the list of permissions first to revoke them
+                String output = m.runShellCommand("dumpsys package " + pkg);
+                String[] lines = output.split("\n");
+                for (String line : lines) {
+                    String trimmed = line.trim();
+                    if (trimmed.contains("android.permission.") && trimmed.contains("granted=true")) {
+                        String perm = trimmed.split(":")[0].replace("- ", "").trim();
+                        m.runShellCommand("pm revoke " + pkg + " " + perm);
+                    }
+                }
+                common.showToast("All permissions revoked for " + pkg);
+                getAppPermissions(pkg); // Refresh
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to revoke all", e);
+            }
+        });
+    }
+
+    @JavascriptInterface
+    public void changePermission(String pkg, String perm, boolean grant) {
+        executor.execute(() -> {
+            try {
+                MyAdbManager m = AdbSingleton.getInstance().getAdbManager();
+                if (m == null || !m.isConnected()) return;
+
+                String cmd = (grant ? "pm grant " : "pm revoke ") + pkg + " " + perm;
+                m.runShellCommand(cmd);
+                common.showToast((grant ? "Granted: " : "Revoked: ") + perm.replace("android.permission.", ""));
+                
+                // Refresh list
+                getAppPermissions(pkg);
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to change permission", e);
+                common.showToast("Permission Error: " + e.getMessage());
+            }
+        });
+    }
+
     @JavascriptInterface public void startVpn() { shield.startVpn(); }
     @JavascriptInterface public void stopVpn() { shield.stopVpn(); }
     @JavascriptInterface public boolean getVpnStatus() { return shield.getVpnStatus(); }
@@ -246,51 +388,117 @@ public class ConsolidatedWebAppInterface {
             String base64Data = "";
             try {
                 MyAdbManager m = AdbSingleton.getInstance().getAdbManager();
+                PackageManager pm = context.getPackageManager();
+
+                // 1. Get ALL packages via PackageManager (ensure visibility of apps like WhatsApp)
+                List<PackageInfo> installedPackages = pm.getInstalledPackages(0);
+                Set<String> installedPackageNames = new HashSet<>();
+                for (PackageInfo info : installedPackages) {
+                    installedPackageNames.add(info.packageName);
+                }
+                
+                // 2. Get ADB status sets for additional info
+                Set<String> disabledAdb = new HashSet<>();
+                Set<String> uninstalledAdb = new HashSet<>();
+                Set<String> systemAdb = new HashSet<>();
+
                 if (m != null && m.isConnected()) {
-                    Set<String> all = fetchPackageSet(m, "pm list packages -u");
-                    Set<String> installed = fetchPackageSet(m, "pm list packages");
+                    disabledAdb = fetchPackageSet(m, "pm list packages -d");
+                    uninstalledAdb = fetchPackageSet(m, "pm list packages -u");
+                    systemAdb = fetchPackageSet(m, "pm list packages -s");
+                }
 
-                    if (all.isEmpty() && !installed.isEmpty()) {
-                        all.addAll(installed);
-                    }
+                JSONArray jsonArray = new JSONArray();
+                
+                // Add installed packages
+                for (PackageInfo info : installedPackages) {
+                    JSONObject obj = new JSONObject();
+                    String pkg = info.packageName;
+                    
+                    obj.put("pkg", pkg);
+                    boolean isSystem = (info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+                    obj.put("type", isSystem ? "System" : "User");
 
-                    Set<String> disabled = fetchPackageSet(m, "pm list packages -d");
-                    Set<String> system = fetchPackageSet(m, "pm list packages -s");
+                    String status = "Enabled";
+                    if (!info.applicationInfo.enabled) status = "Disabled";
+                    // NO ADB CALLS INSIDE LOOP!
+                    
+                    obj.put("status", status);
 
-                    if (!all.isEmpty()) {
-                        JSONArray jsonArray = new JSONArray();
-                        for (String pkg : all) {
-                            JSONObject obj = new JSONObject();
-                            obj.put("pkg", pkg);
-                            obj.put("type", system.contains(pkg) ? "System" : "User");
+                    // Fetch App Label
+                    String label = info.applicationInfo.loadLabel(pm).toString();
+                    obj.put("name", label);
 
-                            if (!installed.contains(pkg)) obj.put("status", "Uninstalled");
-                            else if (disabled.contains(pkg)) obj.put("status", "Disabled");
-                            else obj.put("status", "Enabled");
+                    // Check if Launchable (Priority indicator)
+                    boolean isLaunchable = pm.getLaunchIntentForPackage(pkg) != null;
+                    obj.put("launchable", isLaunchable);
 
-                            String name = pkg;
-                            if (name.contains(".")) {
-                                name = name.substring(name.lastIndexOf('.') + 1);
-                                if (!name.isEmpty()) name = name.substring(0, 1).toUpperCase() + name.substring(1);
-                            }
-                            // [FIX] Fixed typo: 'nam' -> 'name'
-                            obj.put("name", name);
-                            jsonArray.put(obj);
-                        }
-                        base64Data = Base64.encodeToString(jsonArray.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+                    jsonArray.put(obj);
+                }
+
+                // 3. Add uninstalled packages (those in ADB -u but NOT in installedPackages)
+                for (String pkg : uninstalledAdb) {
+                    if (!installedPackageNames.contains(pkg)) {
+                        JSONObject obj = new JSONObject();
+                        obj.put("pkg", pkg);
+                        obj.put("type", systemAdb.contains(pkg) ? "System" : "User");
+                        obj.put("status", "Uninstalled");
+                        obj.put("name", pkg); // Label not easily available for uninstalled
+                        obj.put("launchable", false);
+                        jsonArray.put(obj);
                     }
                 }
+
+                base64Data = Base64.encodeToString(jsonArray.toString().getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+
             } catch (Exception e) {
                 Log.e(TAG, "Fetch Error", e);
             }
 
-            // [FIX] Ensure base64Data is properly handled
             if (base64Data == null || base64Data.isEmpty()) {
                 base64Data = Base64.encodeToString("[]".getBytes(), Base64.NO_WRAP);
             }
             final String finalData = base64Data;
             activity.runOnUiThread(() -> webView.evaluateJavascript("if(window.receiveAppList) window.receiveAppList('" + finalData + "');", null));
         });
+    }
+
+    @JavascriptInterface
+    public void getAppIcon(String pkg) {
+        iconExecutor.execute(() -> {
+            try {
+                PackageManager pm = context.getPackageManager();
+                android.content.pm.ApplicationInfo appInfo = pm.getApplicationInfo(pkg, 0);
+                String base64 = getIconBase64(pm, appInfo);
+                activity.runOnUiThread(() -> webView.evaluateJavascript(
+                        String.format("if(window.onIconLoaded) window.onIconLoaded('%s', '%s');", pkg, base64), null));
+            } catch (Exception e) {
+                Log.e(TAG, "Failed to load icon for " + pkg, e);
+            }
+        });
+    }
+
+    private String getIconBase64(PackageManager pm, android.content.pm.ApplicationInfo appInfo) {
+        try {
+            Drawable icon = appInfo.loadIcon(pm);
+            Bitmap bitmap;
+            if (icon instanceof android.graphics.drawable.BitmapDrawable) {
+                bitmap = ((android.graphics.drawable.BitmapDrawable) icon).getBitmap();
+            } else {
+                bitmap = Bitmap.createBitmap(icon.getIntrinsicWidth(), icon.getIntrinsicHeight(), Bitmap.Config.ARGB_8888);
+                Canvas canvas = new Canvas(bitmap);
+                icon.setBounds(0, 0, canvas.getWidth(), canvas.getHeight());
+                icon.draw(canvas);
+            }
+            
+            // Resize even smaller for performance
+            Bitmap scaled = Bitmap.createScaledBitmap(bitmap, 64, 64, true);
+            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+            scaled.compress(Bitmap.CompressFormat.PNG, 70, outputStream);
+            return Base64.encodeToString(outputStream.toByteArray(), Base64.NO_WRAP);
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     private Set<String> fetchPackageSet(MyAdbManager m, String cmd) {

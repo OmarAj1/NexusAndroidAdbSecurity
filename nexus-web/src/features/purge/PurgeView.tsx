@@ -69,7 +69,7 @@ export const PurgeView = ({ allApps, users, onDisconnect, onAction, onTrimCaches
         app={pendingAction ? getUadData(pendingAction.pkg) : undefined}
       />
 
-      <div className="sticky top-0 z-30 -mx-4 px-4 pt-2 pb-4 bg-void/95 backdrop-blur-xl border-b border-white/5 shadow-2xl shadow-black/50">
+      <div className="sticky top-0 z-30 -mx-4 px-4 pt-2 pb-4 bg-void border-b border-white/5 shadow-md shadow-black/10">
         <FilterBar
           search={search} setSearch={setSearch}
           filters={filters} updateFilter={updateFilter}
@@ -104,7 +104,7 @@ export const PurgeView = ({ allApps, users, onDisconnect, onAction, onTrimCaches
       </div>
 
       {selectedApps.size > 0 && (
-        <div className="fixed bottom-24 right-6 z-50 animate-in fade-in slide-in-from-bottom-4">
+        <div className="fixed bottom-24 right-6 z-50">
           <button
             onClick={handleBulkUninstall}
             className="flex items-center gap-3 px-6 py-4 bg-rose-600 hover:bg-rose-500

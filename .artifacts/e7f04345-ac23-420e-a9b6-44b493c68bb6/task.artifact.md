@@ -1,0 +1,4 @@
+- [x] Add Bouncy Castle dependency substitution to `app/build.gradle.kts`
+- [x] Verify build by running `./gradlew assembleDebug` (Applied fix; further build blocked by AGP configuration error)
+- [x] Create walkthrough
+- [x] Add `META-INF/LICENSE.md` to packaging excludes

@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { FixedSizeList as List, areEqual } from 'react-window';
 import AutoSizer from 'react-virtualized-auto-sizer';
 import { Trash2, Power, RefreshCw, CheckCircle2, HelpCircle, EyeOff } from 'lucide-react';
+import { AppIcon } from '../../components/ui/AppIcon';
 import { EnhancedAppData } from './useAppManager';
 
 interface AppListProps {
@@ -46,7 +47,7 @@ const VirtualRow = memo(({ data, index, style }: any) => {
       >
         <div className="flex items-start gap-4 h-full">
           {/* Checkbox */}
-          <div className="pt-1">
+          <div className="pt-1 shrink-0">
             <button
               onClick={() => onToggle(app.pkg)}
               className={`w-5 h-5 rounded border flex items-center justify-center transition-all
@@ -56,6 +57,11 @@ const VirtualRow = memo(({ data, index, style }: any) => {
             >
               {isSelected && <CheckCircle2 size={14} strokeWidth={3} />}
             </button>
+          </div>
+
+          {/* App Icon (Lazy Loaded) */}
+          <div className="shrink-0 pt-1">
+            <AppIcon pkg={app.pkg} />
           </div>
 
           {/* Icon & Info */}
@@ -153,7 +159,7 @@ export const AppList = ({ apps, selectedApps, onToggle, onAction }: AppListProps
 
   return (
     // Height must be explicit for Virtualization. We use flex-1 to fill remaining space.
-    <div className="flex-1 w-full h-full min-h-[0px]">
+    <div className="flex-1 w-full min-h-0 relative">
       <AutoSizer>
         {({ height, width }) => (
           <List
@@ -162,7 +168,7 @@ export const AppList = ({ apps, selectedApps, onToggle, onAction }: AppListProps
             itemCount={apps.length}
             itemSize={110} // Fixed height for each card (pixels)
             itemData={{ apps, selectedApps, onToggle, onAction }} // Pass props to rows
-            className="pb-24" // Extra padding at bottom for navbar
+            className="pb-24 scrollbar-hide" // Extra padding at bottom for navbar
           >
             {VirtualRow}
           </List>

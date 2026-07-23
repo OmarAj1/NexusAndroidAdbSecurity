@@ -23,7 +23,7 @@ export const useAppManager = (rawApps: AppData[]) => {
     userId: 0,
     removalLevel: 'All',
     listType: 'All',
-    appStatus: 'All', // New Filter
+    appStatus: 'Enabled', // Default to Enabled instead of All
     selectionMode: false,
   });
 
@@ -65,6 +65,13 @@ export const useAppManager = (rawApps: AppData[]) => {
       }
 
       return matchesSearch && matchesRemoval && matchesStatus && matchesList;
+    }).sort((a, b) => {
+        // PRIORITY 1: Launchable apps (with icons) come first
+        if (a.launchable && !b.launchable) return -1;
+        if (!a.launchable && b.launchable) return 1;
+
+        // PRIORITY 2: Alphabetical by Name
+        return a.name.localeCompare(b.name);
     });
   }, [enhancedApps, search, filters]);
 

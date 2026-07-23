@@ -1,53 +1,45 @@
-# Implementation Plan - App v3: Notification-Based ADB Pairing
+# Implementation Plan - Modernization: Android 16 (API 36) & Dependency Updates
 
-This plan outlines the steps to transition the ADB pairing process from an Accessibility Service-based approach ("Zero-Touch") to a Notification-based approach. This removes the need for sensitive Accessibility permissions while still automating the IP/Port discovery in the background.
+This plan outlines the steps to upgrade the application to target Android 16 (API level 36) and update all project dependencies to their latest stable versions for maximum security and performance.
 
 ## User Review Required
 
 > [!IMPORTANT]
-> This change completely removes the Accessibility Service (`NexusAutomationService`). Users will no longer need to enable Accessibility for the app to function. Instead, they will be prompted to enter the 6-digit pairing code via a system notification after being redirected to the Wireless Debugging settings.
+> - **SDK 36 Jump**: This is the latest cutting-edge API level. Some legacy behaviors might change, especially regarding background processes and storage.
+> - **Dependency Refresh**: Updating core security libraries (Bouncy Castle, Conscrypt) and UI libraries (Material 3) ensures compatibility with the new SDK but may require minor code adjustments.
 
 ## Proposed Changes
 
-### Core Logic & Services
+### 1. Build Configuration & SDK
 
-#### [DELETE] [NexusAutomationService.java](file:///C:/Users/bla/NexusAndroidAdbSecurity/app/src/main/java/com/example/nexus/services/NexusAutomationService.java)
-Remove the accessibility service that was responsible for clicking buttons and reading screen text.
+#### [MODIFY] [build.gradle.kts](file:///C:/Users/bla/NexusAndroidAdbSecurity/app/build.gradle.kts)
+- Set `compileSdk` to `36`.
+- Set `targetSdk` to `36`.
 
-#### [DELETE] [accessibility_config.xml](file:///C:/Users/bla/NexusAndroidAdbSecurity/app/src/main/res/xml/accessibility_config.xml)
-Remove the configuration file for the accessibility service.
+### 2. Dependency Management
 
-#### [MODIFY] [AndroidManifest.xml](file:///C:/Users/bla/NexusAndroidAdbSecurity/app/src/main/AndroidManifest.xml)
-- Remove the `<service>` declaration for `NexusAutomationService`.
-- Ensure all necessary permissions for notifications and background services are present.
+#### [MODIFY] [libs.versions.toml](file:///C:/Users/bla/NexusAndroidAdbSecurity/gradle/libs.versions.toml)
+Update the following versions to their latest stable releases:
+- **Kotlin**: `2.2.21` -> `2.4.10`
+- **Material**: `1.13.0` -> `1.14.0`
+- **Conscrypt**: `2.5.3` -> `2.6.1`
+- **Bouncy Castle**: Replace `bcpkix-jdk15on` (`1.70`) with **`bcpkix-jdk18on`** (`1.85`).
+- **Libadb-android**: `3.1.0` -> `3.1.1`
+- **AGP**: Ensure it remains at `9.3.0`.
 
-### UI & UX (MainActivity)
-
-#### [MODIFY] [UserMainActivity.java](file:///C:/Users/bla/NexusAndroidAdbSecurity/app/src/main/java/com/example/nexus/UserMainActivity.java)
-- **Refactor `startZeroTouchPairing()`**: Remove the check for Accessibility permissions. Instead, it will:
-    1. Start NSD (Network Service Discovery) to find pairing services in the background.
-    2. Show the pairing notification (which allows the user to enter the code).
-    3. Open the Wireless Debugging settings activity.
-- **Remove `isAccessibilityServiceEnabled()`**: This is no longer needed.
-- **Cleanup `updateAutomationState()`**: Remove references to `NexusAutomationService`.
-- **Enhance `onPairingServiceFound()`**: Optionally update the notification to indicate that a pairing service has been found and is ready for the code.
-
-### Web Interface
+### 3. Java Interface Adjustments
 
 #### [MODIFY] [ConsolidatedWebAppInterface.java](file:///C:/Users/bla/NexusAndroidAdbSecurity/app/src/main/java/com/example/nexus/interfaces/ConsolidatedWebAppInterface.java)
-- **Update `startZeroTouchPairing()`**: Ensure it triggers the new notification-based flow.
-- **Cleanup**: Remove or merge `startPairingNotificationMode()` if it becomes redundant.
+- Ensure all `PackageManager` calls are compatible with API 36 restrictions.
+- Update any deprecated method calls resulting from the library upgrades.
 
 ## Verification Plan
 
+### Automated Tests
+- Run `./gradlew :app:assembleDebug` to verify the build lifecycle with the new versions.
+- Check for "Duplicate Class" or "Incompatible Version" errors during sync.
+
 ### Manual Verification
-1. **Remove Permissions**: Revoke Accessibility permissions for the app if previously granted.
-2. **Trigger Pairing**: In the app's UI, click the "Pair" or "Zero-Touch" button.
-3. **Check Notification**: Verify that a notification appears asking for the "6-digit Code" with an input field.
-4. **Settings Redirect**: Verify that the app opens the system's "Wireless Debugging" settings.
-5. **Pairing Flow**:
-    - Tap "Pair device with pairing code" in System Settings.
-    - Note the 6-digit code.
-    - Enter the code in the app's notification.
-    - Verify that the app successfully pairs (Toast message or UI update).
-6. **Port Discovery**: Ensure the app correctly identifies the ADB port in the background (via NSD) and uses it for pairing without user input.
+1. **Connectivity**: Test ADB pairing and shell execution.
+2. **Security**: Verify that TLS/SSL components (using updated Conscrypt/Bouncy Castle) initialize correctly.
+3. **UI**: Check that the Material UI components render correctly under the new SDK.

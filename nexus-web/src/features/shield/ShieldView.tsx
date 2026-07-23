@@ -3,10 +3,10 @@ import { Power, ShieldCheck, Globe, Activity, Terminal } from 'lucide-react';
 
 export const ShieldView = ({ isActive, onToggle, logs = [] }: any) => {
   const statusColor = isActive ? 'text-safe' : 'text-muted';
-  const statusBorder = isActive ? 'border-safe shadow-[0_0_30px_rgba(6,182,212,0.2)]' : 'border-border';
+  const statusBorder = isActive ? 'border-safe' : 'border-border';
 
   return (
-    <div className="flex flex-col items-center animate-in fade-in slide-in-from-bottom-4 duration-500 w-full max-w-md mx-auto">
+    <div className="flex flex-col items-center w-full max-w-md mx-auto">
 
       {/* HEADER */}
       <div className="w-full mb-8 text-center">
@@ -16,19 +16,16 @@ export const ShieldView = ({ isActive, onToggle, logs = [] }: any) => {
 
       {/* MAIN TOGGLE BUTTON */}
       <div className="relative mb-8 group">
-         {/* Glow Effect */}
-         <div className={`absolute inset-0 rounded-full blur-2xl transition-all duration-700 ${isActive ? 'bg-safe/20' : 'bg-transparent'}`} />
-
          <button
             onClick={onToggle}
             className={`
                 relative w-48 h-48 rounded-full border-[3px]
                 flex flex-col items-center justify-center
-                bg-card transition-all duration-300 active:scale-95
+                bg-card transition-all duration-100 active:scale-95
                 ${statusBorder}
             `}
          >
-            <Power size={48} className={`mb-2 transition-colors duration-300 ${statusColor}`} />
+            <Power size={48} className={`mb-2 transition-colors duration-200 ${statusColor}`} />
             <span className={`text-xs font-bold tracking-widest ${isActive ? 'text-safe' : 'text-muted'}`}>
                 {isActive ? 'ARMED' : 'DISARMED'}
             </span>
@@ -53,7 +50,7 @@ export const ShieldView = ({ isActive, onToggle, logs = [] }: any) => {
 
       {/* LIVE ATTACK LOG */}
       <div className="w-full px-4 mb-24">
-        <div className="bg-input rounded-xl border border-border overflow-hidden flex flex-col h-48 shadow-lg">
+        <div className="bg-input rounded-xl border border-border overflow-hidden flex flex-col h-48 shadow-md">
             {/* Terminal Header */}
             <div className="bg-card px-3 py-2 flex items-center gap-2 border-b border-border">
                 <Terminal size={12} className="text-muted" />
@@ -66,7 +63,7 @@ export const ShieldView = ({ isActive, onToggle, logs = [] }: any) => {
                     <div className="text-muted italic text-center mt-8">No active threats detected...</div>
                 ) : (
                     logs.map((log: any, i: number) => (
-                        <div key={i} className="flex gap-3 animate-in slide-in-from-left-2 duration-300">
+                        <div key={i} className="flex gap-3">
                             <span className="text-muted">[{log.time}]</span>
                             <span className="text-danger font-bold">BLOCKED</span>
                             <span className="text-body truncate">{log.domain}</span>

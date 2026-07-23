@@ -1,5 +1,5 @@
 import React, { useState, useEffect, Suspense } from 'react';
-import { Shield, Zap, Wrench, Loader2, Moon, Sun, Map as MapIcon } from 'lucide-react';
+import { Shield, Zap, Wrench, Loader2, Moon, Sun, Map as MapIcon, ShieldCheck } from 'lucide-react';
 
 // Hooks & UI
 import { useNativeBridge } from './hooks/useNativeBridge';
@@ -10,25 +10,25 @@ import { PurgeView } from './features/purge/PurgeView';
 import { ConnectionView } from './features/connection/ConnectionView';
 import { ShieldView } from './features/shield/ShieldView';
 import { ToolsView } from './features/tools/ToolsView';
+import { PermissionView } from './features/permissions/PermissionView';
 
-// LAZY LOAD: MapView (Heavy - contains Leaflet)
-// We use .then() to handle the named export 'MapView' since React.lazy expects 'default'
+// LAZY LOAD: MapView
 const MapView = React.lazy(() =>
   import('./features/map/MapView').then(module => ({ default: module.MapView }))
 );
 
-// Define Theme Configurations
+// Define Theme Configurations (Solid Backgrounds)
 const THEMES: Record<string, ThemeConfig> = {
   dark: {
     accentColor: '#6366f1',
     darkColor: '#1e1b4b',
-    bgColor: '#020617',
+    bgColor: '#0d1117',
     particles: []
   },
   light: {
     accentColor: '#4f46e5',
     darkColor: '#e0e7ff',
-    bgColor: '#fdfbf7',
+    bgColor: '#f7f9fc',
     particles: []
   }
 };
@@ -47,16 +47,13 @@ export default function App() {
   const {
     apps, users, status, vpnActive, shieldLogs, actions,
     pairingData, connectData, executeCommand,
-    toolStats // Added toolStats back if needed for ToolsView
+    toolStats
   } = useNativeBridge();
 
   useEffect(() => {
     const root = window.document.documentElement;
-    if (themeMode === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    if (themeMode === 'dark') root.classList.add('dark');
+    else root.classList.remove('dark');
     localStorage.setItem('theme', themeMode);
   }, [themeMode]);
 
@@ -134,11 +131,10 @@ export default function App() {
 
       {/* MAIN CONTENT AREA */}
       <main className={`flex-1 relative z-10 ${
-        activeTab === 'map' || activeTab === 'purge' ? 'overflow-hidden' : 'overflow-y-auto'
+        activeTab === 'map' || activeTab === 'purge' || activeTab === 'perms' ? 'overflow-hidden' : 'overflow-y-auto'
       } ${activeTab === 'map' ? 'pt-14 pb-0' : 'pt-20 pb-20'}`}>
         <div className={
-          activeTab === 'map' ? 'h-full w-full' : 
-          activeTab === 'purge' ? 'h-full w-full px-4 flex flex-col' : 
+          (activeTab === 'map' || activeTab === 'purge' || activeTab === 'perms') ? 'h-full w-full flex flex-col' :
           'px-4'
         }>
           {activeTab === 'shield' && (
@@ -151,6 +147,10 @@ export default function App() {
 
           {activeTab === 'purge' && renderPurgeContent()}
 
+          {activeTab === 'perms' && (
+            <PermissionView apps={apps} />
+          )}
+
           {activeTab === 'tools' && (
             <ToolsView
               executeCommand={executeCommand}
@@ -162,10 +162,7 @@ export default function App() {
           {activeTab === 'map' && (
             <Suspense fallback={
               <div className="h-full w-full flex items-center justify-center">
-                <div className="flex flex-col items-center gap-4">
-                  <Loader2 size={32} className="text-accent animate-spin" />
-                  <span className="text-xs text-muted font-mono animate-pulse">LOADING CARTOGRAPHY...</span>
-                </div>
+                <Loader2 size={32} className="text-accent animate-spin" />
               </div>
             }>
               <MapView />
@@ -178,6 +175,7 @@ export default function App() {
       <nav className="fixed bottom-0 left-0 right-0 z-50 w-full h-16 bg-card border-t border-border pb-[env(safe-area-inset-bottom)] flex items-center justify-around">
         <NavButton active={activeTab === 'shield'} onClick={() => setActiveTab('shield')} icon={Shield} label="Shield" />
         <NavButton active={activeTab === 'purge'} onClick={() => setActiveTab('purge')} icon={Zap} label="Purge" />
+        <NavButton active={activeTab === 'perms'} onClick={() => setActiveTab('perms')} icon={ShieldCheck} label="Perms" />
         <NavButton active={activeTab === 'tools'} onClick={() => setActiveTab('tools')} icon={Wrench} label="Tools" />
         <NavButton active={activeTab === 'map'} onClick={() => setActiveTab('map')} icon={MapIcon} label="Map" />
       </nav>
@@ -190,7 +188,7 @@ const NavButton = ({ active, onClick, icon: Icon, label }: any) => (
     onClick={onClick}
     className={`flex flex-col items-center justify-center gap-0.5 w-14 shrink-0 ${active ? 'text-accent' : 'text-muted'}`}
   >
-    <Icon size={20} strokeWidth={active ? 2.5 : 2} />
+    <Icon size={20} />
     <span className="text-[9px] font-medium tracking-wide uppercase">{label}</span>
   </button>
 );
