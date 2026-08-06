@@ -21,7 +21,6 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.app.AlertDialog;
 import android.provider.Settings;
-import android.net.Uri;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.ArrayList;
@@ -398,12 +397,10 @@ public class ConsolidatedWebAppInterface {
                 }
                 
                 // 2. Get ADB status sets for additional info
-                Set<String> disabledAdb = new HashSet<>();
                 Set<String> uninstalledAdb = new HashSet<>();
                 Set<String> systemAdb = new HashSet<>();
 
                 if (m != null && m.isConnected()) {
-                    disabledAdb = fetchPackageSet(m, "pm list packages -d");
                     uninstalledAdb = fetchPackageSet(m, "pm list packages -u");
                     systemAdb = fetchPackageSet(m, "pm list packages -s");
                 }
@@ -412,6 +409,7 @@ public class ConsolidatedWebAppInterface {
                 
                 // Add installed packages
                 for (PackageInfo info : installedPackages) {
+                    if (info.applicationInfo == null) continue;
                     JSONObject obj = new JSONObject();
                     String pkg = info.packageName;
                     
@@ -419,8 +417,7 @@ public class ConsolidatedWebAppInterface {
                     boolean isSystem = (info.applicationInfo.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
                     obj.put("type", isSystem ? "System" : "User");
 
-                    String status = "Enabled";
-                    if (!info.applicationInfo.enabled) status = "Disabled";
+                    String status = info.applicationInfo.enabled ? "Enabled" : "Disabled";
                     // NO ADB CALLS INSIDE LOOP!
                     
                     obj.put("status", status);

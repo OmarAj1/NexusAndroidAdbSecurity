@@ -3,7 +3,6 @@ package com.example.nexus;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.AlertDialog;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
@@ -258,11 +257,7 @@ public class UserMainActivity extends AppCompatActivity implements AdbPairingLis
     public void showPairingNotification() {
         isPairingMode = true;
         Intent serviceIntent = new Intent(this, com.example.nexus.services.AdbPairingService.class);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            startForegroundService(serviceIntent);
-        } else {
-            startService(serviceIntent);
-        }
+        startForegroundService(serviceIntent);
     }
 
     private void showMissingWebViewDialog() {
